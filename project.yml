@@ -14,7 +14,7 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: "9"
+    CURRENT_PROJECT_VERSION: "10"
 targets:
   InstantWallet:
     type: application
@@ -27,7 +27,7 @@ targets:
     info:
       path: InstantWallet/Info.plist
       properties:
-        CFBundleDisplayName: Instant
+        CFBundleDisplayName: Instant Wallet
         CFBundleName: InstantWallet
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -58,7 +58,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: Instant
+        CFBundleDisplayName: Instant Wallet
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
