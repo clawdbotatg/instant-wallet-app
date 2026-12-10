@@ -77,8 +77,9 @@ struct BalanceTimeline: AppIntentTimelineProvider {
     }
 
     func timeline(for s: BalanceSettings, in context: Context) async -> Timeline<BalanceEntry> {
-        // iOS decides how often it really runs this: about every 15 to 30 minutes, less on a widget you rarely see
-        Timeline(entries: [BalanceEntry(date: Date(), card: await card(s, context))], policy: .after(Date().addingTimeInterval(15 * 60)))
+        // Every 30 minutes at most (iOS gives less to a widget you rarely see). Each read costs us about 30 node
+        // calls, for every person with a widget, all day: 15 minutes was twice the bill for a graph that looks the same.
+        Timeline(entries: [BalanceEntry(date: Date(), card: await card(s, context))], policy: .after(Date().addingTimeInterval(30 * 60)))
     }
 }
 

@@ -60,32 +60,61 @@ enum WidgetStore {
     // The one thing the app hands the widgets: whose wallet this is. It rides in a keychain item both can read
     // (keychain-access-groups in both entitlements files). Not an app group: that needs a click on Apple's site,
     // a keychain group doesn't. Readable while the phone is locked (a widget draws then too), never synced.
-    private static var item: [String: Any] {
+    private static func item(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.instantwallet.widgets",
-         kSecAttrAccount as String: "wallet", kSecAttrAccessGroup as String: WIDGET_GROUP]
+         kSecAttrAccount as String: account, kSecAttrAccessGroup as String: WIDGET_GROUP]
+    }
+
+    private static func shared<T: Decodable>(_ account: String, _ type: T.Type) -> T? {
+        var q = item(account)
+        q[kSecReturnData as String] = true
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return try? JSONDecoder().decode(T.self, from: d)
+    }
+
+    private static func share<T: Encodable>(_ account: String, _ value: T?) {
+        SecItemDelete(item(account) as CFDictionary)
+        guard let value, let d = try? JSONEncoder().encode(value) else { return }
+        var q = item(account)
+        q[kSecValueData as String] = d
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
     }
 
     static var wallet: WidgetWallet? {
-        get {
-            var q = item
-            q[kSecReturnData as String] = true
-            var out: AnyObject?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-            return try? JSONDecoder().decode(WidgetWallet.self, from: d)
-        }
-        set {
-            SecItemDelete(item as CFDictionary)
-            guard let newValue, let d = try? JSONEncoder().encode(newValue) else { return }
-            var q = item
-            q[kSecValueData as String] = d
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(q as CFDictionary, nil)
-        }
+        get { shared("wallet", WidgetWallet.self) }
+        set { share("wallet", newValue) }
+    }
+
+    /// When the app was last left. A read older than this is asked again (you may have just sent money);
+    /// a newer one is good for FRESH, so several widgets share one read.
+    static var left: Date {
+        get { shared("left", Date.self) ?? .distantPast }
+        set { share("left", newValue) }
     }
 
     /// The last good read of this wallet, shown when a new one fails.
     static func snapshot(_ address: String) -> Snapshot? {
         get("snapshot", Snapshot.self).flatMap { $0.address.lowercased() == address.lowercased() ? $0 : nil }
+    }
+}
+
+/// How long a read is good for. Every widget on the home screen asks at about the same time: one read serves them all.
+let FRESH: TimeInterval = 10 * 60
+
+/// One ask at a time per thing: widgets that want the same read while it is in the air wait for it.
+actor OneAsk {
+    static let shared = OneAsk()
+    private var flying: [String: Task<Data?, Never>] = [:]
+
+    func run(_ key: String, _ work: @escaping @Sendable () async -> Data?) async -> Data? {
+        if let t = flying[key] { return await t.value }
+        let t = Task { await work() }
+        flying[key] = t
+        let v = await t.value
+        flying[key] = nil
+        return v
     }
 }
 
@@ -103,12 +132,13 @@ enum WidgetData {
         }
         var assets: [Asset]
         var late: [Int]?
+        var totalUsd: Double?
     }
 
     private static let net: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 12
-        c.timeoutIntervalForResource = 20
+        c.timeoutIntervalForRequest = 8
+        c.timeoutIntervalForResource = 12
         return URLSession(configuration: c)
     }()
 
@@ -119,19 +149,33 @@ enum WidgetData {
         return try? JSONDecoder().decode(T.self, from: d)
     }
 
-    /// The wallet's coins now. A network that didn't answer is asked once more. If it still doesn't and the
-    /// total fell by a tenth, the last good read is kept: that drop is the missing network, not the market.
+    /// The wallet's coins now: the 40 biggest (the widgets draw 5), and the total of all of them.
+    /// A read younger than FRESH, made since the app was last left, is used again with no ask.
+    /// A network that didn't answer only matters when the total fell by a tenth (or there is no read yet):
+    /// then it is asked once more, and if it still doesn't answer the last good read is kept.
     static func snapshot(_ address: String) async -> Snapshot? {
         let old = WidgetStore.snapshot(address)
-        var p = await json("/api/portfolio", ["address": address], Portfolio.self)
-        if p?.late?.isEmpty == false {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            p = await json("/api/portfolio", ["address": address], Portfolio.self) ?? p
+        if let old, Date().timeIntervalSince(old.at) < FRESH, old.at > WidgetStore.left { return old }
+        let d = await OneAsk.shared.run("snapshot:\(address)") {
+            let q = ["address": address, "top": "40"]
+            // the total of a read, and whether it fell by a tenth with a network missing (that drop is the network)
+            func total(_ p: Portfolio) -> Double { p.totalUsd ?? p.assets.reduce(0) { $0 + ($1.usd ?? 0) } }
+            func short(_ p: Portfolio) -> Bool {
+                guard p.late?.isEmpty == false else { return false }
+                guard let old, Date().timeIntervalSince(old.at) < 6 * 3600 else { return old == nil }
+                return total(p) < old.total * 0.9
+            }
+            guard var p = await json("/api/portfolio", q, Portfolio.self) else { return nil }
+            if short(p) {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                p = await json("/api/portfolio", q, Portfolio.self) ?? p
+                if short(p), old != nil { return nil }
+            }
+            let coins = merge(p.assets)
+            let total = total(p)
+            return try? JSONEncoder().encode(Snapshot(address: address, at: Date(), total: total, coins: coins))
         }
-        guard let p else { return old }
-        let total = p.assets.reduce(0) { $0 + ($1.usd ?? 0) }
-        if p.late?.isEmpty == false, let old, Date().timeIntervalSince(old.at) < 6 * 3600, total < old.total * 0.9 { return old }
-        let snap = Snapshot(address: address, at: Date(), total: total, coins: merge(p.assets))
+        guard let d, let snap = try? JSONDecoder().decode(Snapshot.self, from: d) else { return old }
         WidgetStore.set("snapshot", snap)
         return snap
     }
@@ -162,31 +206,51 @@ enum WidgetData {
         return abs(a - b) / max(a, b) < 0.02
     }
 
-    private struct Past: Decodable { var coins: History }
+    private struct Past: Codable {
+        var coins: History
+        var at: Date?
+        var keys: [String]?
+    }
 
     /// Past prices of these coins (12 at most; a stable coin is a flat line and isn't asked).
-    /// A failed ask gives the last answer for this span.
+    /// The last answer for this span is used again while it is younger than FRESH and for the same coins,
+    /// and when a new ask fails.
     static func history(_ coins: [Coin], _ span: Span) async -> History {
         let keys = Array(Set(coins.filter { !$0.stable }.prefix(12).map(\.key))).sorted()
-        let saved = WidgetStore.get("history.\(span.rawValue)", History.self) ?? [:]
         guard !keys.isEmpty else { return [:] }
-        guard let p = await json("/api/price/history", ["range": span.rawValue, "coins": keys.joined(separator: ",")], Past.self), !p.coins.isEmpty else {
-            return saved
+        let name = "history.\(span.rawValue)"
+        let saved = WidgetStore.get(name, Past.self)
+        if let saved, saved.keys == keys, let at = saved.at, Date().timeIntervalSince(at) < FRESH { return saved.coins }
+        let d = await OneAsk.shared.run("\(name):\(keys.joined(separator: ","))") {
+            guard let p = await json("/api/price/history", ["range": span.rawValue, "coins": keys.joined(separator: ",")], Past.self), !p.coins.isEmpty else { return nil }
+            return try? JSONEncoder().encode(Past(coins: p.coins, at: Date(), keys: keys))
         }
-        WidgetStore.set("history.\(span.rawValue)", p.coins)
+        guard let d, let p = try? JSONDecoder().decode(Past.self, from: d) else { return saved?.coins ?? [:] }
+        WidgetStore.set(name, p)
         return p.coins
     }
 
-    /// A coin's picture, small. nil when there is none or it can't be read (the row draws a letter).
+    /// A coin's picture, small. Kept on the phone for 30 days, so a refresh downloads none.
+    /// nil when there is none or it can't be read (the row draws a letter).
     static func logo(_ path: String?) async -> Data? {
-        guard let path, let url = URL(string: path.hasPrefix("/") ? WIDGET_SITE + path : path), url.scheme == "https",
-              let (d, _) = try? await net.data(from: url), let img = UIImage(data: d) else { return nil }
-        let side: CGFloat = 72
-        let f = UIGraphicsImageRendererFormat()
-        f.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: f).image { _ in
-            img.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
-        }.pngData()
+        guard let path, let url = URL(string: path.hasPrefix("/") ? WIDGET_SITE + path : path), url.scheme == "https" else { return nil }
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("coin-pictures")
+        let name = url.absoluteString.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }    // FNV-1a
+        let file = dir.appendingPathComponent("\(name).png")
+        if let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+           Date().timeIntervalSince(made) < 30 * 86_400, let d = try? Data(contentsOf: file) { return d }
+        return await OneAsk.shared.run("logo:\(name)") {
+            guard let (d, _) = try? await net.data(from: url), let img = UIImage(data: d) else { return nil }
+            let side: CGFloat = 72
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            let png = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: f).image { _ in
+                img.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            }.pngData()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? png?.write(to: file)
+            return png
+        }
     }
 }
 
@@ -307,9 +371,10 @@ enum Cards {
         // the whole wallet: each coin's amount now, at its price then; a coin with no history counts at today's dollars
         let series = snap.coins.map { prices($0, h) }
         let grid = (series.max { $0.count < $1.count } ?? []).map { $0[0] }
+        let rest = max(snap.total - snap.coins.reduce(0) { $0 + $1.usd }, 0)     // the small coins not in the list
         var totals: [Double] = []
         for t in grid {
-            var sum = 0.0
+            var sum = rest
             for (c, s) in zip(snap.coins, series) {
                 if let p = at(s, t) { sum += p * c.amount } else { sum += c.usd }
             }

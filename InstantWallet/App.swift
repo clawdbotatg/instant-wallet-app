@@ -53,7 +53,10 @@ struct InstantWalletApp: App {
                 .onChange(of: phase, initial: true) { _, _ in
                     driveOn()
                     // leaving the app: the widgets read the balance again (a send just changed it)
-                    if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
+                    if phase == .background {
+                        WidgetStore.left = Date()
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                 }
                 .onChange(of: nav.phase) { _, _ in driveOn() }
                 .background(Color("Background"))

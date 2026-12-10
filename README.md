@@ -50,7 +50,9 @@ Two home screen widgets (`Widgets/Widgets.swift`; what they draw and where the n
 
 The site tells the app which wallet is this phone's (`window.webkit.messageHandlers.wallet`); it's kept in a
 keychain item both can read (`keychain-access-groups` in both entitlements files; not an app group, which needs a click on Apple's site). Numbers come from the site's `/api/portfolio`
-and `/api/price/history`. iOS refreshes a widget about every 15 to 30 minutes. A widget can't sign and holds no key.
+and `/api/price/history`. A widget asks every 30 minutes at most (each read costs us about 30 node calls). It asks for the 40 biggest
+coins only, every widget on the screen shares one read for 10 minutes, and coin pictures are kept on the phone.
+Leaving the app makes them read again. A widget can't sign and holds no key.
 The whole wallet's graph is today's coins at past prices, not a record of past balances.
 
 An Xcode build on a phone may sign the widget with the team's wildcard profile, whose id prefix isn't the team id:

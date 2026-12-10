@@ -37,7 +37,13 @@ struct WidgetShots: View {
     @MainActor
     private func run() async {
         let wallet = WidgetWallet(address: address, name: CommandLine.arguments.last.flatMap { $0.contains(".") ? $0 : nil })
+        // timed: the first read asks the site, the second (another widget, a moment later) must not
+        WidgetStore.left = Date()
+        let t0 = Date()
         let first = await Cards.make(wallet, coin: nil, span: .day, hide: false, logos: true)
+        let t1 = Date()
+        _ = await Cards.make(wallet, coin: nil, span: .day, hide: false, logos: true)
+        let times = String(format: "first %.2fs, again %.3fs", t1.timeIntervalSince(t0), Date().timeIntervalSince(t1))
         let coin = first.rows.first { $0.id != "USDC" }?.id
         var cards: [(String, Card)] = [("total-1d", first)]
         cards.append(("total-1w", await Cards.make(wallet, coin: nil, span: .week, hide: false, logos: true)))
@@ -58,7 +64,7 @@ struct WidgetShots: View {
         // the hand-off the real widgets depend on: written here, read back (on a simulator they then show this wallet)
         WidgetStore.wallet = wallet
         let kept = WidgetStore.wallet == wallet ? "keychain ok" : "KEYCHAIN FAILED"
-        try? Data("\(first.value) \(kept)".utf8).write(to: dir.appendingPathComponent("done"))
+        try? Data("\(first.value) \(kept), \(times)".utf8).write(to: dir.appendingPathComponent("done"))
         said = "Done"
     }
 }
