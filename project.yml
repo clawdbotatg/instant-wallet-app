@@ -13,8 +13,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "8"
 targets:
   InstantWallet:
     type: application
@@ -46,8 +46,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"          # iPhone only (the target default is iPhone + iPad)
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  # The home screen widgets (Widgets/Widgets.swift). They share the wallet's address with the app
-  # through the app group in both entitlements files.
+  # The home screen widgets (Widgets/Widgets.swift). The app hands them the wallet's address
+  # through the keychain group in both entitlements files.
   Widgets:
     type: app-extension
     platform: iOS

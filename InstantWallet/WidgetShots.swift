@@ -55,7 +55,10 @@ struct WidgetShots: View {
             save("lock-box", CGSize(width: 172, height: 76), dark: true, pad: 8, CardView(card: first, size: .lockBox).foregroundStyle(.white))
         }
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots")
-        try? Data(first.value.utf8).write(to: dir.appendingPathComponent("done"))
+        // the hand-off the real widgets depend on: written here, read back (on a simulator they then show this wallet)
+        WidgetStore.wallet = wallet
+        let kept = WidgetStore.wallet == wallet ? "keychain ok" : "KEYCHAIN FAILED"
+        try? Data("\(first.value) \(kept)".utf8).write(to: dir.appendingPathComponent("done"))
         said = "Done"
     }
 }

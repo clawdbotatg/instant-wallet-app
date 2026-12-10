@@ -1,12 +1,13 @@
 // What the home screen widgets know, and where they get it. Used by the widgets and by the app.
-//   - which wallet: the site tells the app (WebView.swift, `wallet`), kept in the app group
+//   - which wallet: the site tells the app (WebView.swift, `wallet`), kept in a keychain item both can read
 //   - coins and dollars: the site's /api/portfolio, the same read the wallet page makes
 //   - the graph: the site's /api/price/history (past prices; no wallet address is sent)
 // The total's graph is today's coins at past prices. It is not a record of past balances.
 import Foundation
+import Security
 import UIKit
 
-let WIDGET_GROUP = "group.io.instantwallet"
+let WIDGET_GROUP = "XX7QP5899Z.io.instantwallet.shared"     // team id + a name; change the team, change this
 let WIDGET_SITE = "https://instantwallet.io"
 
 struct WidgetWallet: Codable, Equatable {
@@ -45,7 +46,8 @@ enum Span: String, Codable, CaseIterable {
 typealias History = [String: [[Double]]]      // coin key -> [[seconds, dollars]], oldest first
 
 enum WidgetStore {
-    static var box: UserDefaults { UserDefaults(suiteName: WIDGET_GROUP) ?? .standard }
+    // each side's own cache (the last read, the last graph): only the widgets need theirs
+    static var box: UserDefaults { .standard }
 
     static func get<T: Decodable>(_ key: String, _ type: T.Type) -> T? {
         box.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
@@ -55,9 +57,30 @@ enum WidgetStore {
         if let value, let d = try? JSONEncoder().encode(value) { box.set(d, forKey: key) } else { box.removeObject(forKey: key) }
     }
 
+    // The one thing the app hands the widgets: whose wallet this is. It rides in a keychain item both can read
+    // (keychain-access-groups in both entitlements files). Not an app group: that needs a click on Apple's site,
+    // a keychain group doesn't. Readable while the phone is locked (a widget draws then too), never synced.
+    private static var item: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.instantwallet.widgets",
+         kSecAttrAccount as String: "wallet", kSecAttrAccessGroup as String: WIDGET_GROUP]
+    }
+
     static var wallet: WidgetWallet? {
-        get { get("wallet", WidgetWallet.self) }
-        set { set("wallet", newValue) }
+        get {
+            var q = item
+            q[kSecReturnData as String] = true
+            var out: AnyObject?
+            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+            return try? JSONDecoder().decode(WidgetWallet.self, from: d)
+        }
+        set {
+            SecItemDelete(item as CFDictionary)
+            guard let newValue, let d = try? JSONEncoder().encode(newValue) else { return }
+            var q = item
+            q[kSecValueData as String] = d
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(q as CFDictionary, nil)
+        }
     }
 
     /// The last good read of this wallet, shown when a new one fails.

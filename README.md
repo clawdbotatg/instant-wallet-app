@@ -48,10 +48,13 @@ Two home screen widgets (`Widgets/Widgets.swift`; what they draw and where the n
   Long-press → Edit: which coin, 1 day / 1 week / 1 month, hide my amounts.
 - **Receive**: your address as a QR code. Small, medium, large.
 
-The site tells the app which wallet is this phone's (`window.webkit.messageHandlers.wallet`); it's kept in the app
-group `group.io.instantwallet`, which both targets' entitlements name. Numbers come from the site's `/api/portfolio`
+The site tells the app which wallet is this phone's (`window.webkit.messageHandlers.wallet`); it's kept in a
+keychain item both can read (`keychain-access-groups` in both entitlements files; not an app group, which needs a click on Apple's site). Numbers come from the site's `/api/portfolio`
 and `/api/price/history`. iOS refreshes a widget about every 15 to 30 minutes. A widget can't sign and holds no key.
 The whole wallet's graph is today's coins at past prices, not a record of past balances.
+
+An Xcode build on a phone may sign the widget with the team's wildcard profile, whose id prefix isn't the team id:
+the widget then can't read the keychain item and says "Open Instant Wallet". TestFlight and App Store builds are fine.
 
 Pictures of every size without a home screen (Debug build, simulator):
 
