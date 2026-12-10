@@ -16,10 +16,13 @@
 //   6. NFC: `window.wedgieNfc` (only on the site) writes a claim link to a card (Nfc.swift).
 //        available()   -> true if this phone can write NFC
 //        write(url)    -> "ok" once written (an instantwallet.io link only), rejects with the error
+//   8. the home screen widgets: the site posts `wallet` ({address, name} of this phone's own wallet,
+//      or null) and it is kept for them (Shared/WidgetData.swift).
 //   7. pull down on the wallet: the page gets an `instantwallet:refresh` event and reloads
 //      the balance with its own spinner beside it (the native one only flashes).
 import SwiftUI
 import WebKit
+import WidgetKit
 
 private let bridgeJS = """
 (() => {
@@ -58,6 +61,7 @@ struct WebView: UIViewRepresentable {
         cfg.websiteDataStore = .default()        // persistent: localStorage, the wallet
         cfg.applicationNameForUserAgent = "instant-wallet-app"
         cfg.userContentController.add(context.coordinator, name: "ready")   // the site: balance is on screen
+        cfg.userContentController.add(context.coordinator, name: "wallet")  // the site: whose wallet this is, for the widgets
         cfg.userContentController.addUserScript(WKUserScript(source: bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.addScriptMessageHandler(DriveBridge(), contentWorld: .page, name: "wedgieDrive")
         cfg.userContentController.addScriptMessageHandler(NfcBridge(), contentWorld: .page, name: "wedgieNfc")
@@ -137,7 +141,25 @@ struct WebView: UIViewRepresentable {
         }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "wallet" { return wallet(message) }
             if mine(message.frameInfo.securityOrigin.host), nav.phase == .loading || nav.phase == .waiting { nav.phase = .ready }
+        }
+
+        /// The site says which wallet is this phone's. Only the site's own top page is believed, and only a real address.
+        private func wallet(_ message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, mine(message.frameInfo.securityOrigin.host) else { return }
+            var next: WidgetWallet?
+            if let b = message.body as? [String: Any] {
+                guard let a = b["address"] as? String, a.range(of: "^0x[0-9a-fA-F]{40}$", options: .regularExpression) != nil else { return }
+                next = WidgetWallet(address: a, name: (b["name"] as? String).map { String($0.prefix(80)) })
+            } else if !(message.body is NSNull) {
+                return
+            }
+            if next != WidgetStore.wallet {
+                WidgetStore.wallet = next
+                if next == nil { WidgetStore.set("snapshot", Snapshot?.none) }
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

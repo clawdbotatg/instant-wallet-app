@@ -39,3 +39,22 @@ Never locks a tag.
 ## Pull to refresh
 
 Pulling down sends the page an `instantwallet:refresh` event. The site reloads the balance and shows a spinner beside it.
+
+## Widgets
+
+Two home screen widgets (`Widgets/Widgets.swift`; what they draw and where the numbers come from: `Shared/`).
+
+- **Balance**: your whole wallet or one coin, with a graph. Small, medium, large, and the lock screen.
+  Long-press → Edit: which coin, 1 day / 1 week / 1 month, hide my amounts.
+- **Receive**: your address as a QR code. Small, medium, large.
+
+The site tells the app which wallet is this phone's (`window.webkit.messageHandlers.wallet`); it's kept in the app
+group `group.io.instantwallet`, which both targets' entitlements name. Numbers come from the site's `/api/portfolio`
+and `/api/price/history`. iOS refreshes a widget about every 15 to 30 minutes. A widget can't sign and holds no key.
+The whole wallet's graph is today's coins at past prices, not a record of past balances.
+
+Pictures of every size without a home screen (Debug build, simulator):
+
+```
+xcrun simctl launch booted io.instantwallet -widgetShots 0x<address>     # PNGs in the app's Documents/shots
+```

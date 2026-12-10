@@ -6,6 +6,7 @@
 // Not shared with Safari: localStorage. A wallet made in Safari shows up here
 // only through its passkey.
 import SwiftUI
+import WidgetKit
 
 let SITE = URL(string: "https://instantwallet.io/")!
 
@@ -29,6 +30,17 @@ struct InstantWalletApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if let i = CommandLine.arguments.firstIndex(of: "-widgetShots"), CommandLine.arguments.count > i + 1 {
+                WidgetShots(address: CommandLine.arguments[i + 1])
+            } else { wallet }
+            #else
+            wallet
+            #endif
+        }
+    }
+
+    private var wallet: some View {
             ZStack {
                 WebView(nav: nav)
                     .ignoresSafeArea()           // viewport-fit=cover: the page owns the notch + home bar
@@ -38,7 +50,11 @@ struct InstantWalletApp: App {
                 .sheet(isPresented: $drive.showPanel) { DrivePanel().environmentObject(drive) }
                 // iOS has no plug-in notice: look at the drive every second while the app is in front
                 // only once the wallet shows: the app's start never waits on the drive
-                .onChange(of: phase, initial: true) { _, _ in driveOn() }
+                .onChange(of: phase, initial: true) { _, _ in
+                    driveOn()
+                    // leaving the app: the widgets read the balance again (a send just changed it)
+                    if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
+                }
                 .onChange(of: nav.phase) { _, _ in driveOn() }
                 .background(Color("Background"))
                 .preferredColorScheme(.light)
@@ -47,7 +63,6 @@ struct InstantWalletApp: App {
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { a in
                     if let u = a.webpageURL, u.host == SITE.host { nav.url = u }
                 }
-        }
     }
 }
 

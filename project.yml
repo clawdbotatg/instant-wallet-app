@@ -21,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - path: InstantWallet
+      - path: Shared                         # what the widgets know and draw; the app writes the wallet there
+    dependencies:
+      - target: Widgets
     info:
       path: InstantWallet/Info.plist
       properties:
@@ -43,3 +46,26 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"          # iPhone only (the target default is iPhone + iPad)
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # The home screen widgets (Widgets/Widgets.swift). They share the wallet's address with the app
+  # through the app group in both entitlements files.
+  Widgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+      - path: InstantWallet/Assets.xcassets      # the logo
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Instant
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: io.instantwallet.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: true
