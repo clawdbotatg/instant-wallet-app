@@ -1,7 +1,8 @@
 // The home screen widgets. Two of them:
 //   Balance — the whole wallet or one coin, with a graph. Small, medium, large, and the lock screen.
 //             Long-press → Edit: which coin, how far back the graph goes, hide my amounts.
-//   Receive — your address as a QR code. Small, medium, large.
+//   Receive — your address as a QR code. Small, medium, large. A tap opens Receive.
+//   Buttons — Send, Receive, Swap: each opens that screen. Small is Send alone (a small widget is one button).
 // A widget only shows things and opens the app. It can't sign, and it holds no key.
 // What they draw and where the numbers come from: Shared/.
 import AppIntents
@@ -13,6 +14,7 @@ struct InstantWidgets: WidgetBundle {
     var body: some Widget {
         BalanceWidget()
         ReceiveWidget()
+        ButtonsWidget()
     }
 }
 
@@ -140,7 +142,7 @@ struct ReceiveWidgetView: View {
     var body: some View {
         ReceiveView(wallet: entry.wallet, size: family.size)
             .containerBackground(for: .widget) { Backdrop() }
-            .widgetURL(URL(string: WIDGET_SITE + "/"))
+            .widgetURL(openURL("receive"))
     }
 }
 
@@ -150,5 +152,35 @@ struct ReceiveWidget: Widget {
             .configurationDisplayName("Receive")
             .description("Your address as a QR code. Someone scans your phone to pay you.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+// ---- Buttons
+
+struct ButtonsEntry: TimelineEntry { let date: Date }
+
+struct ButtonsTimeline: TimelineProvider {
+    func placeholder(in context: Context) -> ButtonsEntry { ButtonsEntry(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (ButtonsEntry) -> Void) { completion(ButtonsEntry(date: Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<ButtonsEntry>) -> Void) {
+        completion(Timeline(entries: [ButtonsEntry(date: Date())], policy: .never))     // nothing on it changes
+    }
+}
+
+struct ButtonsWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        ButtonsView(size: family.size)
+            .containerBackground(for: .widget) { Backdrop() }
+            .widgetURL(openURL("send"))
+    }
+}
+
+struct ButtonsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "buttons", provider: ButtonsTimeline()) { _ in ButtonsWidgetView() }
+            .configurationDisplayName("Buttons")
+            .description("Send, Receive and Swap, one tap from your home screen.")
+            .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

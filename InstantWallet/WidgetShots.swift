@@ -15,6 +15,13 @@ struct WidgetShots: View {
         ("large", .large, CGSize(width: 364, height: 382)),
     ]
 
+    // the smallest phone iOS 17 runs on (iPhone SE): everything must still fit
+    private static let smallPhone: [(String, WidgetSize, CGSize)] = [
+        ("se-small", .small, CGSize(width: 148, height: 148)),
+        ("se-medium", .medium, CGSize(width: 321, height: 148)),
+        ("se-large", .large, CGSize(width: 321, height: 324)),
+    ]
+
     var body: some View {
         Text(said).task { await run() }
     }
@@ -58,6 +65,12 @@ struct WidgetShots: View {
                 for (s, size, box) in Self.sizes { save("balance-\(name)-\(s)", box, dark: dark, CardView(card: card, size: size)) }
             }
             for (s, size, box) in Self.sizes { save("receive-\(s)", box, dark: dark, ReceiveView(wallet: wallet, size: size)) }
+            for (s, size, box) in Self.sizes.prefix(2) { save("buttons-\(s)", box, dark: dark, ButtonsView(size: size)) }
+            for (name, card) in cards.prefix(4) where name != "total-1w" {
+                for (s, size, box) in Self.smallPhone { save("balance-\(name)-\(s)", box, dark: dark, CardView(card: card, size: size)) }
+            }
+            for (s, size, box) in Self.smallPhone { save("receive-\(s)", box, dark: dark, ReceiveView(wallet: wallet, size: size)) }
+            for (s, size, box) in Self.smallPhone.prefix(2) { save("buttons-\(s)", box, dark: dark, ButtonsView(size: size)) }
             save("lock-box", CGSize(width: 172, height: 76), dark: true, pad: 8, CardView(card: first, size: .lockBox).foregroundStyle(.white))
         }
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots")

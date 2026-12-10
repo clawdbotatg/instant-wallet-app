@@ -18,6 +18,8 @@
 //        write(url)    -> "ok" once written (an instantwallet.io link only), rejects with the error
 //   8. the home screen widgets: the site posts `wallet` ({address, name} of this phone's own wallet,
 //      or null) and it is kept for them (Shared/WidgetData.swift).
+//   9. a tap on a widget (Receive, the Send / Receive / Swap buttons): the page gets an `instantwallet:open`
+//      event with the screen's name once the wallet is up (it said `ready`). On another page, the wallet loads first.
 //   7. pull down on the wallet: the page gets an `instantwallet:refresh` event and reloads
 //      the balance with its own spinner beside it (the native one only flashes).
 import SwiftUI
@@ -88,6 +90,11 @@ struct WebView: UIViewRepresentable {
     }
 
     func updateUIView(_ wv: WKWebView, context: Context) {
+        if let open = nav.open {
+            context.coordinator.pending = open
+            DispatchQueue.main.async { [nav] in nav.open = nil }
+            context.coordinator.deliver()
+        }
         if nav.retries != context.coordinator.retries {
             context.coordinator.retries = nav.retries
             wv.load(URLRequest(url: context.coordinator.loaded ?? SITE))
@@ -101,10 +108,26 @@ struct WebView: UIViewRepresentable {
         var loaded: URL?
         var retries = 0
         weak var page: WKWebView?
+        var pending: String?                 // a widget's screen, not yet handed to the page
+        var up = false                       // the page said ready: its wallet listens
         let nav: Nav
         init(nav: Nav) { self.nav = nav }
 
         private func mine(_ host: String?) -> Bool { host?.lowercased() == SITE.host }
+
+        /// Hand the widget's screen to the wallet page. Not up yet: the `ready` message calls this again.
+        func deliver() {
+            guard let open = pending, let wv = page else { return }
+            if wv.url?.path != "/" || !mine(wv.url?.host) {
+                if !wv.isLoading { up = false; loaded = SITE; wv.load(URLRequest(url: SITE)) }
+                return
+            }
+            guard up else { return }
+            pending = nil
+            wv.evaluateJavaScript("window.dispatchEvent(new CustomEvent('instantwallet:open', { detail: '\(open)' }))")
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { up = false }
 
         @objc func pulled(_ pull: UIRefreshControl) {
             pull.endRefreshing()
@@ -142,7 +165,10 @@ struct WebView: UIViewRepresentable {
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == "wallet" { return wallet(message) }
-            if mine(message.frameInfo.securityOrigin.host), nav.phase == .loading || nav.phase == .waiting { nav.phase = .ready }
+            guard mine(message.frameInfo.securityOrigin.host) else { return }
+            if nav.phase == .loading || nav.phase == .waiting { nav.phase = .ready }
+            up = true
+            deliver()
         }
 
         /// The site says which wallet is this phone's. Only the site's own top page is believed, and only a real address.

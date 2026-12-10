@@ -380,3 +380,46 @@ struct ReceiveView: View {
         }
     }
 }
+
+// ---- buttons
+
+/// What a tap on a widget opens: the app hands the name to the wallet page (WebView.swift).
+func openURL(_ screen: String) -> URL { URL(string: "instantwallet://open/\(screen)")! }
+
+/// Send, Receive, Swap. Small is Send alone: a small widget is one button, whatever is drawn on it.
+struct ButtonsView: View {
+    let size: WidgetSize
+    @Environment(\.colorScheme) private var scheme
+    private var tone: Tone { Tone(dark: scheme == .dark) }
+
+    var body: some View {
+        if size == .small {
+            VStack(alignment: .leading, spacing: 0) {
+                Image("Mark").resizable().scaledToFit().frame(height: 30)
+                Spacer(minLength: 0)
+                Image(systemName: "qrcode.viewfinder").font(.system(size: 40, weight: .semibold)).foregroundStyle(tone.up)
+                    .widgetAccentable()
+                Text("Send or scan").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(tone.ink).padding(.top, 6)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 10) {
+                tile("send", "Send", "qrcode.viewfinder", main: true)
+                tile("receive", "Receive", "arrow.down", main: false)
+                tile("swap", "Swap", "arrow.left.arrow.right", main: false)
+            }
+        }
+    }
+
+    private func tile(_ screen: String, _ name: String, _ icon: String, main: Bool) -> some View {
+        Link(destination: openURL(screen)) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 30, weight: .semibold)).frame(height: 36)
+                Text(name).font(.system(size: 15, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(main ? Color.white : tone.ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(main ? AnyShapeStyle(tone.up) : AnyShapeStyle(tone.muted.opacity(0.16)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+}

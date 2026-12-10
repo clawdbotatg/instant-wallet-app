@@ -46,7 +46,11 @@ Two home screen widgets (`Widgets/Widgets.swift`; what they draw and where the n
 
 - **Balance**: your whole wallet or one coin, with a graph. Small, medium, large, and the lock screen.
   Long-press → Edit: which coin, 1 day / 1 week / 1 month, hide my amounts.
-- **Receive**: your address as a QR code. Small, medium, large.
+- **Receive**: your address as a QR code. Small, medium, large. A tap opens Receive.
+- **Buttons**: Send, Receive, Swap. Medium; small is Send alone.
+
+A tap on a widget opens the app at `instantwallet://open/<receive|send|swap>` (no URL scheme is registered: only our
+own widgets can send it). The app hands the name to the page as an `instantwallet:open` event once the wallet is up.
 
 The site tells the app which wallet is this phone's (`window.webkit.messageHandlers.wallet`); it's kept in a
 keychain item both can read (`keychain-access-groups` in both entitlements files; not an app group, which needs a click on Apple's site). Numbers come from the site's `/api/portfolio`

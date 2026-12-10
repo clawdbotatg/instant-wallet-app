@@ -16,6 +16,7 @@ final class Nav: ObservableObject {
     @Published var url = SITE
     @Published var phase = Phase.loading
     @Published var retries = 0               // bumped by Try again; WebView reloads on change
+    @Published var open: String?             // a widget was tapped: the screen to show (WebView hands it to the page)
 }
 
 @main
@@ -62,7 +63,12 @@ struct InstantWalletApp: App {
                 .background(Color("Background"))
                 .preferredColorScheme(.light)
                 // a site link (claim card, camera QR) opens here instead of Safari
-                .onOpenURL { u in if u.host == SITE.host { nav.url = u } }
+                // and a tap on a widget opens its screen: instantwallet://open/receive (send, swap)
+                .onOpenURL { u in
+                    if u.scheme == "instantwallet", u.host == "open", ["receive", "send", "swap"].contains(u.lastPathComponent) {
+                        nav.open = u.lastPathComponent
+                    } else if u.host == SITE.host { nav.url = u }
+                }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { a in
                     if let u = a.webpageURL, u.host == SITE.host { nav.url = u }
                 }
