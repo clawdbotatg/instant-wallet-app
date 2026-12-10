@@ -17,6 +17,17 @@ final class Nav: ObservableObject {
     @Published var phase = Phase.loading
     @Published var retries = 0               // bumped by Try again; WebView reloads on change
     @Published var open: String?             // a widget was tapped: the screen to show (WebView hands it to the page)
+
+    #if DEBUG
+    // a widget's tap without a home screen: -startPath /atg.eth -widgetOpen receive (the tap comes 8 s after launch)
+    init() {
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "-startPath"), a.count > i + 1, let u = URL(string: a[i + 1], relativeTo: SITE) { url = u.absoluteURL }
+        if let i = a.firstIndex(of: "-widgetOpen"), a.count > i + 1 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.open = a[i + 1] }
+        }
+    }
+    #endif
 }
 
 @main

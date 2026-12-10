@@ -92,6 +92,7 @@ struct WebView: UIViewRepresentable {
     func updateUIView(_ wv: WKWebView, context: Context) {
         if let open = nav.open {
             context.coordinator.pending = open
+            context.coordinator.retried = false
             DispatchQueue.main.async { [nav] in nav.open = nil }
             context.coordinator.deliver()
         }
@@ -110,21 +111,46 @@ struct WebView: UIViewRepresentable {
         weak var page: WKWebView?
         var pending: String?                 // a widget's screen, not yet handed to the page
         var up = false                       // the page said ready: its wallet listens
+        var retried = false                  // the wallet was already loaded once for this tap
         let nav: Nav
         init(nav: Nav) { self.nav = nav }
 
         private func mine(_ host: String?) -> Bool { host?.lowercased() == SITE.host }
 
         /// Hand the widget's screen to the wallet page. Not up yet: the `ready` message calls this again.
+        /// The wallet's own address is /, /name.eth or /0x…: never judged by its path (that reloaded it forever).
+        /// The page says whether it opened the screen. If it didn't (a claim link, /recover), the wallet is
+        /// loaded once and asked once more, never again.
         func deliver() {
             guard let open = pending, let wv = page else { return }
-            if wv.url?.path != "/" || !mine(wv.url?.host) {
-                if !wv.isLoading { up = false; loaded = SITE; wv.load(URLRequest(url: SITE)) }
+            guard mine(wv.url?.host) else {
+                if !wv.isLoading, !retried { home(wv) }
                 return
             }
-            guard up else { return }
+            guard up else {
+                // the wallet says ready when its balance is in, and that calls this again. A page that never
+                // says it (a claim link, /recover) gets 8 s, then the wallet is loaded.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                    guard let self, self.pending == open, !self.up, !self.retried else { return }
+                    self.home(wv)
+                }
+                return
+            }
             pending = nil
-            wv.evaluateJavaScript("window.dispatchEvent(new CustomEvent('instantwallet:open', { detail: '\(open)' }))")
+            let js = "!window.dispatchEvent(new CustomEvent('instantwallet:open', { detail: '\(open)', cancelable: true }))"
+            wv.evaluateJavaScript(js) { [weak self] opened, _ in
+                guard let self, (opened as? Bool) != true, !self.retried else { return }
+                self.pending = open
+                self.home(wv)
+            }
+        }
+
+        private func home(_ wv: WKWebView) {
+            retried = true
+            up = false
+            loaded = SITE
+            DispatchQueue.main.async { [nav] in nav.url = SITE }
+            wv.load(URLRequest(url: SITE))
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { up = false }
@@ -216,6 +242,7 @@ struct WebView: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            up = false                       // the new page says ready again; a waiting widget tap goes to it
             webView.load(URLRequest(url: loaded ?? SITE))
         }
 
